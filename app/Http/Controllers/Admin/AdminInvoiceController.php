@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Helpers\InvoiceLocaleHelper;
 use App\Http\Controllers\Controller;
 use App\Mail\InvoiceClientMail;
 use App\Models\Invoice;
@@ -30,6 +31,7 @@ class AdminInvoiceController extends Controller
                     $table->date('invoice_date');
                     $table->date('due_date')->nullable();
                     $table->string('status')->default('paid');
+                    $table->string('language', 10)->default('id');
                     $table->string('client_type')->default('Personal');
                     $table->string('client_name');
                     $table->string('client_email')->nullable();
@@ -44,13 +46,25 @@ class AdminInvoiceController extends Controller
                     $table->timestamps();
                 });
             }
-        } elseif (!Schema::hasColumn('invoices', 'client_email')) {
-            try {
-                Schema::table('invoices', function ($table) {
-                    $table->string('client_email')->nullable()->after('client_name');
-                });
-            } catch (\Throwable $e) {
-                // Ignore if already exists
+        } else {
+            if (!Schema::hasColumn('invoices', 'client_email')) {
+                try {
+                    Schema::table('invoices', function ($table) {
+                        $table->string('client_email')->nullable()->after('client_name');
+                    });
+                } catch (\Throwable $e) {
+                    // Ignore if already exists
+                }
+            }
+
+            if (!Schema::hasColumn('invoices', 'language')) {
+                try {
+                    Schema::table('invoices', function ($table) {
+                        $table->string('language', 10)->default('id')->after('status');
+                    });
+                } catch (\Throwable $e) {
+                    // Ignore if already exists
+                }
             }
         }
 
@@ -61,6 +75,7 @@ class AdminInvoiceController extends Controller
                     'invoice_date' => '2026-07-30',
                     'due_date' => '2026-07-30',
                     'status' => 'paid',
+                    'language' => 'id',
                     'client_type' => 'Personal',
                     'client_name' => 'Ibu Silvi Aryanti',
                     'client_attn' => 'ATTN: Ibu Silvi Aryanti',
@@ -124,6 +139,7 @@ class AdminInvoiceController extends Controller
             'invoice_date' => 'required|date',
             'due_date' => 'nullable|date',
             'status' => 'required|in:paid,unpaid,partial,cancelled',
+            'language' => 'nullable|in:id,en',
             'client_type' => 'required|string|max:100',
             'client_name' => 'required|string|max:255',
             'client_email' => 'nullable|email|max:191',
@@ -212,6 +228,7 @@ class AdminInvoiceController extends Controller
             'invoice_date' => $validated['invoice_date'],
             'due_date' => $validated['due_date'] ?? $validated['invoice_date'],
             'status' => $validated['status'],
+            'language' => $validated['language'] ?? 'id',
             'client_type' => $validated['client_type'],
             'client_name' => $validated['client_name'],
             'client_email' => $validated['client_email'] ?? null,
@@ -251,6 +268,7 @@ class AdminInvoiceController extends Controller
             'invoice_date' => 'required|date',
             'due_date' => 'nullable|date',
             'status' => 'required|in:paid,unpaid,partial,cancelled',
+            'language' => 'nullable|in:id,en',
             'client_type' => 'required|string|max:100',
             'client_name' => 'required|string|max:255',
             'client_email' => 'nullable|email|max:191',
@@ -339,6 +357,7 @@ class AdminInvoiceController extends Controller
             'invoice_date' => $validated['invoice_date'],
             'due_date' => $validated['due_date'] ?? $validated['invoice_date'],
             'status' => $validated['status'],
+            'language' => $validated['language'] ?? ($invoice->language ?? 'id'),
             'client_type' => $validated['client_type'],
             'client_name' => $validated['client_name'],
             'client_email' => $validated['client_email'] ?? null,
@@ -423,10 +442,11 @@ class AdminInvoiceController extends Controller
         }
     }
 
-    public function print(Invoice $invoice)
+    public function print(Request $request, Invoice $invoice)
     {
         $this->ensureTableExists();
         $settings = Setting::all()->keyBy('key')->map(fn($s) => $s->value);
-        return view('admin.invoices.print', compact('invoice', 'settings'));
+        $lang = InvoiceLocaleHelper::resolveLanguage($invoice, $request->query('lang'));
+        return view('admin.invoices.print', compact('invoice', 'settings', 'lang'));
     }
 }

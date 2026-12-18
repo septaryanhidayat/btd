@@ -1,9 +1,16 @@
+@php
+    $lang = $lang ?? \App\Helpers\InvoiceLocaleHelper::resolveLanguage($invoice, request()->query('lang'));
+    $L = \App\Helpers\InvoiceLocaleHelper::labels($lang);
+    $statusMeta = \App\Helpers\InvoiceLocaleHelper::statusMeta((string) $invoice->status, $lang);
+    $formatMoney = fn($amt) => \App\Helpers\InvoiceLocaleHelper::formatCurrency($amt, $lang);
+    $formatLongDate = fn($dt) => \App\Helpers\InvoiceLocaleHelper::formatDate($dt, $lang, 'long');
+@endphp
 <!DOCTYPE html>
-<html lang="id">
+<html lang="{{ $L['html_lang'] }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Verifikasi Invoice #{{ $invoice->invoice_number }} - CV. Beranda Teknologi Digital</title>
+    <title>{{ $L['verify_page_title'] }} #{{ $invoice->invoice_number }} - CV. Beranda Teknologi Digital</title>
     
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -353,10 +360,20 @@
     <div class="verify-card">
         <!-- Header -->
         <div class="verify-header">
+            <div style="position: absolute; top: 12px; right: 12px; display: inline-flex; background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.2); border-radius: 8px; padding: 2px; gap: 2px;">
+                <a href="{{ request()->fullUrlWithQuery(['lang' => 'id']) }}"
+                   style="padding: 4px 8px; border-radius: 6px; font-size: 10.5px; font-weight: 800; text-decoration: none; {{ $lang === 'id' ? 'background: #269DB9; color: #fff;' : 'color: #cbd5e1;' }}">
+                    🇮🇩 ID
+                </a>
+                <a href="{{ request()->fullUrlWithQuery(['lang' => 'en']) }}"
+                   style="padding: 4px 8px; border-radius: 6px; font-size: 10.5px; font-weight: 800; text-decoration: none; {{ $lang === 'en' ? 'background: #269DB9; color: #fff;' : 'color: #cbd5e1;' }}">
+                    🇬🇧 EN
+                </a>
+            </div>
             <img src="{{ $logoSrc }}" alt="CV. Beranda Teknologi Digital" class="logo-img" />
             <div>
                 <span class="verify-badge">
-                    <span>✓</span> Dokumen Terverifikasi Resmi
+                    <span>✓</span> {{ $L['verify_badge'] }}
                 </span>
             </div>
         </div>
@@ -368,23 +385,23 @@
                     Invoice <span class="invoice-num-highlight">#{{ $invoice->invoice_number }}</span>
                 </div>
                 @if($invoice->status === 'paid')
-                    <div class="invoice-status-pill paid">✓ Lunas (Paid)</div>
+                    <div class="invoice-status-pill paid">{{ $statusMeta['verify_pill'] }}</div>
                 @elseif($invoice->status === 'partial')
-                    <div class="invoice-status-pill partial">◐ Sebagian (Partial)</div>
+                    <div class="invoice-status-pill partial">{{ $statusMeta['verify_pill'] }}</div>
                 @elseif($invoice->status === 'cancelled')
-                    <div class="invoice-status-pill" style="background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1;">✕ Batal (Void)</div>
+                    <div class="invoice-status-pill" style="background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1;">{{ $statusMeta['verify_pill'] }}</div>
                 @else
-                    <div class="invoice-status-pill unpaid">● Belum Lunas (Unpaid)</div>
+                    <div class="invoice-status-pill unpaid">{{ $statusMeta['verify_pill'] }}</div>
                 @endif
             </div>
 
             <div class="detail-row">
-                <div class="detail-label">Penerbit Resmi</div>
+                <div class="detail-label">{{ $L['verify_issuer'] }}</div>
                 <div class="detail-value">{{ $settings['company_legal_name'] ?? 'CV. Beranda Teknologi Digital' }}</div>
             </div>
 
             <div class="detail-row">
-                <div class="detail-label">Ditujukan Kepada</div>
+                <div class="detail-label">{{ $L['verify_recipient'] }}</div>
                 <div class="detail-value">
                     {{ $invoice->client_name }}
                     @if($invoice->client_attn && $invoice->client_attn !== $invoice->client_name)
@@ -396,27 +413,27 @@
             </div>
 
             <div class="detail-row">
-                <div class="detail-label">Tanggal Terbit</div>
-                <div class="detail-value">{{ optional($invoice->invoice_date)->format('d F Y') }}</div>
+                <div class="detail-label">{{ $L['verify_issue_date'] }}</div>
+                <div class="detail-value">{{ $formatLongDate($invoice->invoice_date) }}</div>
             </div>
 
             @if($invoice->due_date)
                 <div class="detail-row">
-                    <div class="detail-label">Jatuh Tempo</div>
-                    <div class="detail-value">{{ optional($invoice->due_date)->format('d F Y') }}</div>
+                    <div class="detail-label">{{ $L['verify_due_date'] }}</div>
+                    <div class="detail-value">{{ $formatLongDate($invoice->due_date) }}</div>
                 </div>
             @endif
 
             <!-- Total Card -->
             <div class="total-card">
-                <div class="label">Total Tagihan</div>
-                <div class="amount">Rp {{ number_format($invoice->total_amount, 2, ',', '.') }}</div>
+                <div class="label">{{ $L['verify_total_amount'] }}</div>
+                <div class="amount">{{ $formatMoney($invoice->total_amount) }}</div>
             </div>
 
             @if($invoice->remaining_amount > 0)
                 <div class="detail-row" style="background: #fef2f2; padding: 8px 12px; border-radius: 6px; border: 1px solid #fecaca;">
-                    <div class="detail-label" style="color: #b91c1c;">Sisa Tagihan</div>
-                    <div class="detail-value mono" style="color: #b91c1c;">Rp {{ number_format($invoice->remaining_amount, 2, ',', '.') }}</div>
+                    <div class="detail-label" style="color: #b91c1c;">{{ $L['verify_remaining_amount'] }}</div>
+                    <div class="detail-value mono" style="color: #b91c1c;">{{ $formatMoney($invoice->remaining_amount) }}</div>
                 </div>
             @endif
 
@@ -424,19 +441,28 @@
             @if($invoice->status === 'paid')
                 <div style="background: #ecfdf5; border: 1.5px solid #a7f3d0; border-radius: 12px; padding: 14px 16px; margin-top: 18px; text-align: left;">
                     <div style="font-weight: 800; color: #047857; font-size: 13px; display: flex; align-items: center; gap: 6px; margin-bottom: 4px;">
-                        <span>✓</span> <span>TAGIHAN TELAH LUNAS (PAID)</span>
+                        <span>✓</span> <span>{{ $L['paid_box_title'] }}</span>
                     </div>
                     <div style="color: #065f46; font-size: 12px; line-height: 1.45;">
-                        Terima kasih, seluruh pembayaran telah diterima dengan baik. Dokumen invoice ini merupakan bukti transaksi yang sah dari <strong>{{ $settings['company_legal_name'] ?? 'CV. Beranda Teknologi Digital' }}</strong>.
+                        {{ $L['verify_paid_desc'] }} <strong>{{ $settings['company_legal_name'] ?? 'CV. Beranda Teknologi Digital' }}</strong>.
+                    </div>
+                </div>
+            @elseif($invoice->status === 'cancelled')
+                <div style="background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 12px; padding: 14px 16px; margin-top: 18px; text-align: left;">
+                    <div style="font-weight: 800; color: #475569; font-size: 13px; display: flex; align-items: center; gap: 6px; margin-bottom: 4px;">
+                        <span>✕</span> <span>{{ $L['void_box_title'] }}</span>
+                    </div>
+                    <div style="color: #475569; font-size: 12px; line-height: 1.45;">
+                        {{ $L['void_box_desc'] }}
                     </div>
                 </div>
             @else
                 <div id="payment-channels" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; margin-top: 18px; text-align: left; font-size: 12px;">
                     <div style="font-weight: 800; color: #0f172a; margin-bottom: 4px; font-size: 12.5px; display: flex; align-items: center; gap: 6px;">
-                        💳 <span>Channel Pembayaran & Transfer Resmi:</span>
+                        💳 <span>{{ $L['verify_channel_title'] }}</span>
                     </div>
                     <div style="color: #475569; font-size: 11.5px; margin-bottom: 8px;">
-                        Pembayaran dapat ditransfer ke salah satu rekening bank atau e-wallet berikut:
+                        {{ $L['verify_channel_sub'] }}
                     </div>
                     
                     <!-- 4 Rekening Bank Resmi (Grid Simetris dengan Logo Resmi & Tombol Salin) -->
@@ -450,8 +476,8 @@
                                     <div class="mono num">8926301510</div>
                                 </div>
                             </div>
-                            <button type="button" onclick="copyAccount('8926301510', this)" class="btn-copy" title="Salin Nomor Rekening BSI">
-                                📋 Salin
+                            <button type="button" onclick="copyAccount('8926301510', this)" class="btn-copy" title="Copy BSI Account Number">
+                                {{ $L['copy_btn'] }}
                             </button>
                         </div>
 
@@ -464,8 +490,8 @@
                                     <div class="mono num">563701043113533</div>
                                 </div>
                             </div>
-                            <button type="button" onclick="copyAccount('563701043113533', this)" class="btn-copy" title="Salin Nomor Rekening BRI">
-                                📋 Salin
+                            <button type="button" onclick="copyAccount('563701043113533', this)" class="btn-copy" title="Copy BRI Account Number">
+                                {{ $L['copy_btn'] }}
                             </button>
                         </div>
 
@@ -478,8 +504,8 @@
                                     <div class="mono num">504724018833</div>
                                 </div>
                             </div>
-                            <button type="button" onclick="copyAccount('504724018833', this)" class="btn-copy" title="Salin Nomor Rekening Bank Jago Syariah">
-                                📋 Salin
+                            <button type="button" onclick="copyAccount('504724018833', this)" class="btn-copy" title="Copy Bank Jago Syariah Account Number">
+                                {{ $L['copy_btn'] }}
                             </button>
                         </div>
 
@@ -492,8 +518,8 @@
                                     <div class="mono num">901020639279</div>
                                 </div>
                             </div>
-                            <button type="button" onclick="copyAccount('901020639279', this)" class="btn-copy" title="Salin Nomor Rekening SeaBank">
-                                📋 Salin
+                            <button type="button" onclick="copyAccount('901020639279', this)" class="btn-copy" title="Copy SeaBank Account Number">
+                                {{ $L['copy_btn'] }}
                             </button>
                         </div>
                     </div>
@@ -508,43 +534,55 @@
                                 <img src="{{ $getBankLogo('gopay') }}" alt="GoPay" class="ewallet-logo-verify" />
                             </div>
                             <div class="ewallet-info-verify">
-                                <div class="name">E-Wallet (ShopeePay/DANA/OVO/GoPay)</div>
+                                <div class="name">{{ $L['ewallet_label'] }}</div>
                                 <div class="mono num">085267774878</div>
                             </div>
                         </div>
-                        <button type="button" onclick="copyAccount('085267774878', this)" class="btn-copy" title="Salin Nomor E-Wallet">
-                            📋 Salin
+                        <button type="button" onclick="copyAccount('085267774878', this)" class="btn-copy" title="Copy E-Wallet Number">
+                            {{ $L['copy_btn'] }}
                         </button>
                     </div>
 
                     <div style="font-size: 11px; color: #64748b; border-top: 1px dashed #cbd5e1; padding-top: 6px;">
-                        Semua a.n. <strong style="color: #0f172a;">Septa Ryan Hidayat</strong>
+                        {{ $L['verify_account_holder_prefix'] }} <strong style="color: #0f172a;">Septa Ryan Hidayat</strong>
                     </div>
                 </div>
             @endif
 
+            @php
+                $printParams = ['invoice_number' => $invoice->invoice_number];
+                if (in_array(request()->query('lang'), ['id', 'en'], true)) {
+                    $printParams['lang'] = request()->query('lang');
+                }
+                $waMessage = str_replace([':number', ':client'], [$invoice->invoice_number, $invoice->client_name], $L['verify_wa_text']);
+            @endphp
+
             <!-- Action Buttons -->
             <div class="action-group">
-                <a href="{{ route('invoices.public-print', $invoice->invoice_number) }}" target="_blank" class="btn btn-primary">
-                    🖨️ Lihat / Cetak Invoice Asli
+                <a href="{{ route('invoices.public-print', $printParams) }}" target="_blank" class="btn btn-primary">
+                    {{ $L['verify_view_print'] }}
                 </a>
-                <a href="https://wa.me/6289695249089?text={{ urlencode('Halo CV. Beranda Teknologi Digital, saya ingin konfirmasi perihal Invoice #' . $invoice->invoice_number . ' atas nama ' . $invoice->client_name) }}" target="_blank" class="btn btn-secondary">
-                    💬 Konfirmasi via WhatsApp
+                <a href="https://wa.me/6289695249089?text={{ urlencode($waMessage) }}" target="_blank" class="btn btn-secondary">
+                    {{ $L['verify_wa_btn'] }}
                 </a>
                 <a href="/" class="btn btn-outline">
-                    🌐 Beranda CV. Beranda Teknologi Digital
+                    {{ $L['verify_home_btn'] }}
                 </a>
             </div>
         </div>
     </div>
 
     <div class="verify-footer">
-        &copy; {{ date('Y') }} CV. Beranda Teknologi Digital &bull; Sistem Verifikasi Dokumen Digital
+        &copy; {{ date('Y') }} CV. Beranda Teknologi Digital &bull; {{ $L['verify_footer'] }}
     </div>
 
     <!-- SweetAlert2 & 1-Click Clipboard Copy Handler -->
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script>
+        const COPIED_LABEL = @json($L['copied_btn']);
+        const COPY_TOAST_PREFIX = @json($L['copy_toast_prefix']);
+        const COPY_TOAST_SUFFIX = @json($L['copy_toast_suffix']);
+
         function copyAccount(text, btn) {
             if (navigator.clipboard && window.isSecureContext) {
                 navigator.clipboard.writeText(text).then(() => showCopied(btn, text)).catch(() => fallbackCopy(text, btn));
@@ -566,7 +604,7 @@
         function showCopied(btn, text) {
             if (btn) {
                 const orig = btn.innerHTML;
-                btn.innerHTML = '✓ Tersalin!';
+                btn.innerHTML = COPIED_LABEL;
                 btn.classList.add('copied');
                 setTimeout(() => {
                     btn.innerHTML = orig;
@@ -578,7 +616,7 @@
                     toast: true,
                     position: 'top-end',
                     icon: 'success',
-                    title: 'Nomor ' + text + ' berhasil disalin!',
+                    title: COPY_TOAST_PREFIX + text + COPY_TOAST_SUFFIX,
                     showConfirmButton: false,
                     timer: 2500,
                     timerProgressBar: true

@@ -38,11 +38,17 @@
                 </thead>
                 <tbody class="divide-y divide-slate-100 font-medium">
                     @forelse($invoices as $inv)
+                        @php
+                            $invLang = \App\Helpers\InvoiceLocaleHelper::resolveLanguage($inv);
+                        @endphp
                         <tr class="hover:bg-slate-50/80 transition-colors">
                             <td class="py-4 px-6">
                                 <div class="font-black text-slate-900 mono text-xs flex items-center gap-1.5">
                                     <span class="text-slate-400">#</span>
                                     <span>{{ $inv->invoice_number }}</span>
+                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase {{ $invLang === 'en' ? 'bg-indigo-50 text-indigo-700 border border-indigo-200' : 'bg-slate-100 text-slate-600 border border-slate-200' }}">
+                                        {{ strtoupper($invLang) }}
+                                    </span>
                                 </div>
                                 <span class="text-[10px] text-slate-400 font-medium">{{ $inv->client_type }}</span>
                             </td>
@@ -76,16 +82,16 @@
                             </td>
                             <td class="py-4 px-6">
                                 <span class="font-extrabold text-[#071330] mono text-xs">
-                                    Rp {{ number_format($inv->total_amount, 2, ',', '.') }}
+                                    {{ \App\Helpers\InvoiceLocaleHelper::formatCurrency($inv->total_amount, $invLang) }}
                                 </span>
                             </td>
                             <td class="py-4 px-6">
                                 <span class="font-bold text-emerald-600 mono text-xs">
-                                    Rp {{ number_format($inv->paid_amount, 2, ',', '.') }}
+                                    {{ \App\Helpers\InvoiceLocaleHelper::formatCurrency($inv->paid_amount, $invLang) }}
                                 </span>
                                 @if($inv->remaining_amount > 0)
                                     <div class="text-[10px] text-rose-500 font-bold mono">
-                                        Sisa: Rp {{ number_format($inv->remaining_amount, 2, ',', '.') }}
+                                        Sisa: {{ \App\Helpers\InvoiceLocaleHelper::formatCurrency($inv->remaining_amount, $invLang) }}
                                     </div>
                                 @endif
                             </td>

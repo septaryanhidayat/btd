@@ -14,6 +14,7 @@ class Invoice extends Model
         'invoice_date',
         'due_date',
         'status',
+        'language',
         'client_type',
         'client_name',
         'client_email',

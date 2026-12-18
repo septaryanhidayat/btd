@@ -1,5 +1,11 @@
+@php
+    $lang = $lang ?? \App\Helpers\InvoiceLocaleHelper::resolveLanguage($invoice, request()->query('lang'));
+    $L = \App\Helpers\InvoiceLocaleHelper::labels($lang);
+    $statusMeta = \App\Helpers\InvoiceLocaleHelper::statusMeta((string) $invoice->status, $lang);
+    $formatMoney = fn($amt) => \App\Helpers\InvoiceLocaleHelper::formatCurrency($amt, $lang);
+@endphp
 <!DOCTYPE html>
-<html lang="id">
+<html lang="{{ $L['html_lang'] }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -717,14 +723,16 @@
     };
 
     // Safe Date Formatter Closure
-    $formatDate = function($date) {
-        if (empty($date)) return '-';
-        if ($date instanceof \DateTimeInterface) return $date->format('d/m/Y');
-        try {
-            return \Carbon\Carbon::parse($date)->format('d/m/Y');
-        } catch (\Throwable $e) {
-            return (string) $date;
+    $formatDate = function($date) use ($lang) {
+        if (is_string($date) && preg_match('/^\d{2}\/\d{2}\/\d{4}$/', trim($date))) {
+            try {
+                $parsed = \Carbon\Carbon::createFromFormat('d/m/Y', trim($date));
+                return \App\Helpers\InvoiceLocaleHelper::formatDate($parsed, $lang, 'short');
+            } catch (\Throwable $e) {
+                return $date;
+            }
         }
+        return \App\Helpers\InvoiceLocaleHelper::formatDate($date, $lang, 'short');
     };
 
     // Safe Description Formatter Closure
@@ -789,9 +797,15 @@
         return '<div style="line-height: 1.5;">' . e($text) . '</div>';
     };
 
+    $langOverride = request()->query('lang');
+    $verifyRouteParams = ['invoice_number' => $invoice->invoice_number];
+    if (in_array($langOverride, ['id', 'en'], true)) {
+        $verifyRouteParams['lang'] = $langOverride;
+    }
+
     // Safe Verification URL Generator
     $verifyUrl = \Illuminate\Support\Facades\Route::has('invoices.verify')
-        ? route('invoices.verify', ['invoice_number' => $invoice->invoice_number])
+        ? route('invoices.verify', $verifyRouteParams)
         : url('/invoices/' . urlencode($invoice->invoice_number) . '/verify');
 @endphp
 
@@ -800,11 +814,11 @@
         <div style="display: flex; align-items: center; gap: 12px;">
             @if(auth()->check())
                 <a href="{{ route('admin.invoices.index') }}" class="btn-back">
-                    &larr; Kembali ke Daftar Invoice
+                    {{ $L['back_to_list'] }}
                 </a>
             @else
-                <a href="{{ route('invoices.verify', $invoice->invoice_number) }}" class="btn-back">
-                    &larr; Cek Status Validasi Resmi
+                <a href="{{ $verifyUrl }}" class="btn-back">
+                    {{ $L['back_to_verify'] }}
                 </a>
             @endif
             <span style="font-size: 13px; font-weight: 700; color: #cbd5e1;">
@@ -813,21 +827,32 @@
         </div>
 
         <div style="display: flex; align-items: center; gap: 10px;">
+            <!-- Language Switcher Pill (Hidden in Print) -->
+            <div style="display: inline-flex; align-items: center; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.18); border-radius: 8px; padding: 2px; gap: 2px;">
+                <a href="{{ request()->fullUrlWithQuery(['lang' => 'id']) }}"
+                   style="padding: 5px 10px; border-radius: 6px; font-size: 11px; font-weight: 800; text-decoration: none; {{ $lang === 'id' ? 'background: #269DB9; color: #fff;' : 'color: #cbd5e1;' }}">
+                    🇮🇩 ID
+                </a>
+                <a href="{{ request()->fullUrlWithQuery(['lang' => 'en']) }}"
+                   style="padding: 5px 10px; border-radius: 6px; font-size: 11px; font-weight: 800; text-decoration: none; {{ $lang === 'en' ? 'background: #269DB9; color: #fff;' : 'color: #cbd5e1;' }}">
+                    🇬🇧 EN
+                </a>
+            </div>
             @if(auth()->check())
                 @if(!empty($invoice->client_email))
-                    <form action="{{ route('admin.invoices.send-email', $invoice->id) }}" method="POST" class="inline" onsubmit="return confirm('Kirimkan invoice ini ke email klien {{ $invoice->client_email }}?');">
+                    <form action="{{ route('admin.invoices.send-email', $invoice->id) }}" method="POST" class="inline" onsubmit="return confirm('{{ str_replace(':email', e($invoice->client_email), $L['send_email_confirm']) }}');">
                         @csrf
                         <button type="submit" class="btn-back" style="background: rgba(38, 157, 185, 0.25); border-color: #269DB9; color: #269DB9; font-weight: 700;">
-                            ✉️ Kirim ke Email Klien
+                            {{ $L['send_email_btn'] }}
                         </button>
                     </form>
                 @endif
                 <a href="{{ route('admin.invoices.edit', $invoice->id) }}" class="btn-back">
-                    ✏️ Edit Invoice
+                    {{ $L['edit_invoice_btn'] }}
                 </a>
             @endif
             <button onclick="window.print()" class="btn-print">
-                🖨️ Cetak / Simpan PDF
+                {{ $L['print_btn'] }}
             </button>
         </div>
     </div>
@@ -858,7 +883,7 @@
             <div class="company-meta-area">
                 <div class="company-name">{{ $settings['company_legal_name'] ?? ($settings['company_name'] ?? 'CV. Beranda Teknologi Digital') }}</div>
                 <div class="company-addr">Jl. Sarjana, Timbangan, Ogan Ilir</div>
-                <div class="company-addr">Sumatera Selatan, Indonesia</div>
+                <div class="company-addr">{{ $L['company_country_line'] }}</div>
                 <div class="company-email">{{ $settings['contact_email'] ?? 'info@berandadigital.net' }}</div>
                 <div class="company-phone">{{ $formattedPhone }}</div>
             </div>
@@ -869,18 +894,18 @@
             <div class="invoice-title-col">
                 <h1>Invoice <span class="invoice-num">#{{ $invoice->invoice_number }}</span></h1>
                 <div class="invoice-date">
-                    <span>Invoice Date:</span> {{ $formatDate($invoice->invoice_date) }}
+                    <span>{{ $L['invoice_date'] }}</span> {{ $formatDate($invoice->invoice_date) }}
                 </div>
                 @if($invoice->due_date)
                     <div class="invoice-due-date">
-                        <span>Due Date:</span> {{ $formatDate($invoice->due_date) }}
+                        <span>{{ $L['due_date'] }}</span> {{ $formatDate($invoice->due_date) }}
                     </div>
                 @endif
             </div>
 
             <div class="invoiced-to-col">
-                <div class="title-label">Invoiced To</div>
-                <div class="client-type-tag">{{ $invoice->client_type ?? 'Personal' }}</div>
+                <div class="title-label">{{ $L['invoiced_to'] }}</div>
+                <div class="client-type-tag">{{ \App\Helpers\InvoiceLocaleHelper::translateClientType($invoice->client_type, $lang) }}</div>
                 <div class="client-name">
                     @if($invoice->client_attn)
                         {{ str_starts_with(strtoupper(trim($invoice->client_attn)), 'ATTN') ? $invoice->client_attn : 'ATTN: ' . $invoice->client_attn }}
@@ -898,8 +923,8 @@
         <table class="table-custom">
             <thead>
                 <tr>
-                    <th style="width: 72%;">Description</th>
-                    <th class="text-right" style="width: 28%;">Total</th>
+                    <th style="width: 72%;">{{ $L['col_description'] }}</th>
+                    <th class="text-right" style="width: 28%;">{{ $L['col_total'] }}</th>
                 </tr>
             </thead>
             <tbody>
@@ -907,45 +932,45 @@
                     @foreach($invoice->items as $item)
                         <tr>
                             <td>{!! $formatInvoiceDescription($item['description'] ?? '-') !!}</td>
-                            <td class="text-right mono">Rp {{ number_format($item['amount'] ?? 0, 2, ',', '.') }}</td>
+                            <td class="text-right mono">{{ $formatMoney($item['amount'] ?? 0) }}</td>
                         </tr>
                     @endforeach
                 @else
                     <tr>
-                        <td>{!! $formatInvoiceDescription('Pelunasan Pembuatan Aplikasi') !!}</td>
-                        <td class="text-right mono">Rp {{ number_format($invoice->total_amount, 2, ',', '.') }}</td>
+                        <td>{!! $formatInvoiceDescription($L['fallback_item_desc']) !!}</td>
+                        <td class="text-right mono">{{ $formatMoney($invoice->total_amount) }}</td>
                     </tr>
                 @endif
 
                 <!-- Paid Row -->
                 <tr class="row-summary">
-                    <td class="text-right">Paid</td>
-                    <td class="text-right mono" style="color: #10b981;">Rp {{ number_format($invoice->paid_amount, 2, ',', '.') }}</td>
+                    <td class="text-right">{{ $L['row_paid'] }}</td>
+                    <td class="text-right mono" style="color: #10b981;">{{ $formatMoney($invoice->paid_amount) }}</td>
                 </tr>
 
                 <!-- Remaining Payment Row -->
                 <tr class="row-summary {{ $invoice->remaining_amount > 0 ? 'row-remaining-unpaid' : '' }}">
-                    <td class="text-right">Remaining Payment</td>
-                    <td class="text-right mono">Rp {{ number_format($invoice->remaining_amount, 2, ',', '.') }}</td>
+                    <td class="text-right">{{ $L['row_remaining'] }}</td>
+                    <td class="text-right mono">{{ $formatMoney($invoice->remaining_amount) }}</td>
                 </tr>
 
                 <!-- Total Row -->
                 <tr class="row-summary row-summary-total">
-                    <td class="text-right">Total</td>
-                    <td class="text-right mono">Rp {{ number_format($invoice->total_amount, 2, ',', '.') }}</td>
+                    <td class="text-right">{{ $L['row_total'] }}</td>
+                    <td class="text-right mono">{{ $formatMoney($invoice->total_amount) }}</td>
                 </tr>
             </tbody>
         </table>
 
         <!-- Transactions Section -->
-        <div class="section-heading">Transactions</div>
+        <div class="section-heading">{{ $L['transactions_heading'] }}</div>
         <table class="table-custom">
             <thead>
                 <tr>
-                    <th style="width: 22%;" class="text-center">Transaction Date</th>
-                    <th style="width: 24%;">Payment</th>
-                    <th style="width: 30%;">Transaction ID</th>
-                    <th class="text-right" style="width: 24%;">Amount</th>
+                    <th style="width: 22%;" class="text-center">{{ $L['col_tx_date'] }}</th>
+                    <th style="width: 24%;">{{ $L['col_tx_payment'] }}</th>
+                    <th style="width: 30%;">{{ $L['col_tx_id'] }}</th>
+                    <th class="text-right" style="width: 24%;">{{ $L['col_tx_amount'] }}</th>
                 </tr>
             </thead>
             <tbody>
@@ -954,26 +979,26 @@
                     @foreach($invoice->transactions as $t)
                         @php $sumTrans += ($t['amount'] ?? 0); @endphp
                         <tr>
-                            <td class="text-center">{{ $t['date'] ?? '-' }}</td>
-                            <td>{{ $t['payment_method'] ?? 'Transfer Bank' }}</td>
+                            <td class="text-center">{{ $formatDate($t['date'] ?? '-') }}</td>
+                            <td>{{ \App\Helpers\InvoiceLocaleHelper::translatePaymentMethod($t['payment_method'] ?? '', $lang) }}</td>
                             <td class="mono" style="font-size: 11px;">{{ $t['transaction_id'] ?? '-' }}</td>
-                            <td class="text-right mono">Rp {{ number_format($t['amount'] ?? 0, 2, ',', '.') }}</td>
+                            <td class="text-right mono">{{ $formatMoney($t['amount'] ?? 0) }}</td>
                         </tr>
                     @endforeach
                     <tr class="row-summary">
-                        <td colspan="3" class="text-right" style="background-color: #f8fafc;">Balance</td>
-                        <td class="text-right mono" style="background-color: #f8fafc; color: #10b981;">Rp {{ number_format($sumTrans, 2, ',', '.') }}</td>
+                        <td colspan="3" class="text-right" style="background-color: #f8fafc;">{{ $L['row_balance'] }}</td>
+                        <td class="text-right mono" style="background-color: #f8fafc; color: #10b981;">{{ $formatMoney($sumTrans) }}</td>
                     </tr>
                 @else
                     <tr>
                         <td class="text-center">{{ $formatDate($invoice->invoice_date) }}</td>
-                        <td>Transfer Bank / QRIS</td>
+                        <td>{{ $L['fallback_tx_method'] }}</td>
                         <td class="mono" style="color: #94a3b8;">-</td>
-                        <td class="text-right mono">Rp {{ number_format($invoice->paid_amount, 2, ',', '.') }}</td>
+                        <td class="text-right mono">{{ $formatMoney($invoice->paid_amount) }}</td>
                     </tr>
                     <tr class="row-summary">
-                        <td colspan="3" class="text-right" style="background-color: #f8fafc;">Balance</td>
-                        <td class="text-right mono" style="background-color: #f8fafc; color: #10b981;">Rp {{ number_format($invoice->paid_amount, 2, ',', '.') }}</td>
+                        <td colspan="3" class="text-right" style="background-color: #f8fafc;">{{ $L['row_balance'] }}</td>
+                        <td class="text-right mono" style="background-color: #f8fafc; color: #10b981;">{{ $formatMoney($invoice->paid_amount) }}</td>
                     </tr>
                 @endif
             </tbody>
@@ -984,22 +1009,31 @@
             <!-- Tampilan Khusus Invoice Lunas: Rekening & E-Wallet Disembunyikan Sesuai Permintaan -->
             <div class="paid-reassurance-box">
                 <div class="paid-reassurance-title">
-                    <span>✓</span> <span>TAGIHAN TELAH LUNAS (PAID)</span>
+                    <span>✓</span> <span>{{ $L['paid_box_title'] }}</span>
                 </div>
                 <div class="paid-reassurance-desc">
-                    Seluruh kewajiban pembayaran telah diselesaikan dengan penuh. Dokumen ini adalah bukti transaksi resmi yang diterbitkan secara sah oleh <strong>{{ $settings['company_legal_name'] ?? ($settings['company_name'] ?? 'CV. Beranda Teknologi Digital') }}</strong>.
+                    {{ $L['paid_box_desc'] }} <strong>{{ $settings['company_legal_name'] ?? ($settings['company_name'] ?? 'CV. Beranda Teknologi Digital') }}</strong>.
+                </div>
+            </div>
+        @elseif($invoice->status === 'cancelled')
+            <div class="paid-reassurance-box" style="border-color: #cbd5e1; background: #f8fafc;">
+                <div class="paid-reassurance-title" style="color: #475569;">
+                    <span>✕</span> <span>{{ $L['void_box_title'] }}</span>
+                </div>
+                <div class="paid-reassurance-desc">
+                    {{ $L['void_box_desc'] }}
                 </div>
             </div>
         @else
             <!-- Tampilan Invoice Belum Lunas / Baru DP: Symmetrical Official Bank & E-Wallet Grid (Full Width 100%) -->
             <div class="payment-box-full">
                 <div class="payment-box-header">
-                    <div class="payment-box-title">Petunjuk Pembayaran / Channel Transfer</div>
+                    <div class="payment-box-title">{{ $L['payment_box_title'] }}</div>
                     @if(!empty($invoice->notes))
                         <div class="payment-box-note">{{ $invoice->notes }}</div>
                     @endif
                     <div class="payment-box-subtext">
-                        Pembayaran dapat ditransfer ke salah satu rekening atau e-wallet resmi berikut:
+                        {{ $L['payment_box_subtext'] }}
                     </div>
                 </div>
 
@@ -1060,13 +1094,13 @@
                             <img src="{{ $getBankLogo('ovo') }}" alt="OVO" class="ewallet-logo-img" />
                             <img src="{{ $getBankLogo('gopay') }}" alt="GoPay" class="ewallet-logo-img" />
                         </div>
-                        <div class="ewallet-acc-label">E-Wallet (ShopeePay / DANA / OVO / GoPay)</div>
+                        <div class="ewallet-acc-label">{{ $L['ewallet_label'] }}</div>
                     </div>
                     <div class="mono ewallet-acc-num">085267774878</div>
                 </div>
 
                 <div class="account-holder-line">
-                    Semua rekening & e-wallet a.n. <strong>Septa Ryan Hidayat</strong> &bull; Konfirmasi WA: <strong>{{ $formattedPhone }}</strong>
+                    {{ $L['account_holder_prefix'] }} <strong>Septa Ryan Hidayat</strong> &bull; {{ $L['wa_confirm_label'] }} <strong>{{ $formattedPhone }}</strong>
                 </div>
             </div>
         @endif
@@ -1080,21 +1114,27 @@
                         <a href="https://{{ $settings['site_website'] ?? 'www.berandadigital.net' }}" target="_blank">{{ $settings['site_website'] ?? 'www.berandadigital.net' }}</a>
                     </div>
                     <div class="doc-legal-note">
-                        Dokumen ini diterbitkan resmi melalui sistem komputerisasi dan sah tanpa tanda tangan basah.
+                        {{ $L['doc_legal_note'] }}
                     </div>
                 </div>
 
                 <div class="footer-right-qr">
                     <div class="qr-validation-card">
                         <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&margin=2&color=000000&data={{ urlencode($verifyUrl) }}" 
-                             alt="QR Code Validasi Invoice #{{ $invoice->invoice_number }}" 
+                             alt="QR Code Invoice #{{ $invoice->invoice_number }}" 
                              class="qr-img" />
                         <div class="qr-info">
-                            <span class="qr-status-tag {{ $invoice->status === 'paid' ? 'paid' : 'unpaid' }}">
-                                {{ $invoice->status === 'paid' ? '✓ DOKUMEN VALID' : '● MENUNGGU BAYAR' }}
-                            </span>
-                            <div class="qr-title">Validasi Dokumen Digital</div>
-                            <div class="qr-desc">Scan QR Code untuk verifikasi keabsahan dokumen invoice ini di sistem.</div>
+                            @if($invoice->status === 'cancelled')
+                                <span class="qr-status-tag" style="background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1;">
+                                    {{ $statusMeta['qr_tag'] }}
+                                </span>
+                            @else
+                                <span class="qr-status-tag {{ $invoice->status === 'paid' ? 'paid' : 'unpaid' }}">
+                                    {{ $statusMeta['qr_tag'] }}
+                                </span>
+                            @endif
+                            <div class="qr-title">{{ $L['qr_title'] }}</div>
+                            <div class="qr-desc">{{ $L['qr_desc'] }}</div>
                         </div>
                     </div>
                 </div>
@@ -1102,7 +1142,7 @@
 
             <div class="dotted-divider"></div>
 
-            <div class="country-bottom">{{ $settings['company_country'] ?? 'Indonesia' }}</div>
+            <div class="country-bottom">{{ $settings['company_country'] ?? $L['company_country_bottom'] }}</div>
         </div>
 
     </div>

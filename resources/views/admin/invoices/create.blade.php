@@ -3,28 +3,83 @@
 @section('title', 'Buat Invoice Baru')
 
 @section('content')
+@php
+    $defaultItems = old('items');
+    if (!is_array($defaultItems) || count($defaultItems) === 0) {
+        $defaultItems = [
+            ['description' => 'Pelunasan Pembuatan Website & Aplikasi', 'amount' => 3000000],
+        ];
+    }
+
+    $defaultTransactions = old('transactions');
+    if (!is_array($defaultTransactions) || count($defaultTransactions) === 0) {
+        $defaultTransactions = [
+            ['date' => date('d/m/Y'), 'payment_method' => 'ShopeePay', 'transaction_id' => '', 'amount' => 3000000],
+        ];
+    }
+
+    $defaultNotes = old('notes', 'Terima kasih atas kerja sama dan kepercayaan Anda bersama CV. Beranda Teknologi Digital.');
+@endphp
 <div class="max-w-5xl mx-auto space-y-6" x-data="{
-    status: 'paid',
-    items: [
-        { description: 'Pelunasan Pembuatan Website & Aplikasi', amount: 3000000 }
-    ],
-    transactions: [
-        { date: '{{ date('d/m/Y') }}', payment_method: 'ShopeePay', transaction_id: '', amount: 3000000 }
-    ],
-    paid_amount: 3000000,
+    status: @js(old('status', 'paid')),
+    language: @js(old('language', 'id')),
+    notes: @js($defaultNotes),
+    items: @js(array_values($defaultItems)),
+    transactions: @js(array_values($defaultTransactions)),
+    paid_amount: {{ (float) old('paid_amount', 3000000) }},
+
+    stripStatusPrefix(desc) {
+        return (desc || '').replace(/^(Pelunasan|DP \(Down Payment\)|Tagihan|Full Payment -|Full Payment for|Down Payment -|Down Payment for|Invoice -|Invoice for)\s+/i, '');
+    },
+
+    getStatusPrefix(status, lang) {
+        if (lang === 'en') {
+            if (status === 'paid') return 'Full Payment - ';
+            if (status === 'partial') return 'Down Payment - ';
+            if (status === 'unpaid') return 'Invoice - ';
+            return '';
+        }
+        if (status === 'paid') return 'Pelunasan ';
+        if (status === 'partial') return 'DP (Down Payment) ';
+        if (status === 'unpaid') return 'Tagihan ';
+        return '';
+    },
     
     // Status watcher for auto description prefix
     onStatusChange() {
         if (this.items.length > 0) {
-            let desc = this.items[0].description;
-            // Clean existing prefix
-            desc = desc.replace(/^(Pelunasan|DP \(Down Payment\)|Tagihan)\s+/i, '');
-            if (this.status === 'paid') {
-                this.items[0].description = 'Pelunasan ' + desc;
-            } else if (this.status === 'partial') {
-                this.items[0].description = 'DP (Down Payment) ' + desc;
-            } else if (this.status === 'unpaid') {
-                this.items[0].description = 'Tagihan ' + desc;
+            let desc = this.stripStatusPrefix(this.items[0].description);
+            this.items[0].description = this.getStatusPrefix(this.status, this.language) + desc;
+        }
+    },
+
+    onLanguageChange() {
+        const idNote = 'Terima kasih atas kerja sama dan kepercayaan Anda bersama CV. Beranda Teknologi Digital.';
+        const enNote = 'Thank you for your business and trust in CV. Beranda Teknologi Digital.';
+        const idService = 'Pembuatan Website & Aplikasi';
+        const enService = 'Website & Application Development';
+
+        if (this.language === 'en') {
+            if ((this.notes || '').trim() === idNote) {
+                this.notes = enNote;
+            }
+            if (this.items.length > 0) {
+                let core = this.stripStatusPrefix(this.items[0].description).trim();
+                if (core === idService) {
+                    core = enService;
+                }
+                this.items[0].description = this.getStatusPrefix(this.status, 'en') + core;
+            }
+        } else {
+            if ((this.notes || '').trim() === enNote) {
+                this.notes = idNote;
+            }
+            if (this.items.length > 0) {
+                let core = this.stripStatusPrefix(this.items[0].description).trim();
+                if (core === enService) {
+                    core = idService;
+                }
+                this.items[0].description = this.getStatusPrefix(this.status, 'id') + core;
             }
         }
     },
@@ -41,7 +96,7 @@
     addTransaction() {
         this.transactions.push({ 
             date: '{{ date('d/m/Y') }}', 
-            payment_method: 'Transfer Bank', 
+            payment_method: this.language === 'en' ? 'Bank Transfer' : 'Transfer Bank', 
             transaction_id: '', 
             amount: 0 
         });
@@ -63,7 +118,10 @@
     syncPaidFromTransactions() {
         this.paid_amount = this.totalTransactions;
     },
-    formatRupiah(num) {
+    formatCurrency(num) {
+        if (this.language === 'en') {
+            return 'IDR ' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(num || 0);
+        }
         return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(num || 0);
     }
 }">
@@ -142,29 +200,38 @@
                     </select>
                 </div>
 
+                <!-- Bahasa Invoice -->
+                <div class="space-y-1.5">
+                    <label class="block text-xs font-bold text-[#071330]">Bahasa Invoice *</label>
+                    <select name="language" x-model="language" @change="onLanguageChange()" required class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold focus:ring-2 focus:ring-[#3E5CE7] focus:outline-none" :class="language === 'en' ? 'bg-indigo-50 text-indigo-800 border-indigo-300' : 'bg-white text-slate-800'">
+                        <option value="id">🇮🇩 Bahasa Indonesia (ID)</option>
+                        <option value="en">🇬🇧 English (EN) - Klien Luar Negeri</option>
+                    </select>
+                </div>
+
                 <!-- Tipe Klien -->
                 <div class="space-y-1.5">
                     <label class="block text-xs font-bold text-[#071330]">Tipe Klien *</label>
                     <select name="client_type" required class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-[#3E5CE7] focus:outline-none">
-                        <option value="Personal">Personal / Perorangan</option>
-                        <option value="Perusahaan / PT / CV">Perusahaan / Korporasi</option>
-                        <option value="Instansi Pemerintah / BUMN">Instansi Pemerintah / BUMN</option>
-                        <option value="Institusi Pendidikan">Institusi Pendidikan / Sekolah / Kampus</option>
+                        <option value="Personal" {{ old('client_type', 'Personal') === 'Personal' ? 'selected' : '' }}>Personal / Perorangan</option>
+                        <option value="Perusahaan / PT / CV" {{ old('client_type') === 'Perusahaan / PT / CV' ? 'selected' : '' }}>Perusahaan / Korporasi</option>
+                        <option value="Instansi Pemerintah / BUMN" {{ old('client_type') === 'Instansi Pemerintah / BUMN' ? 'selected' : '' }}>Instansi Pemerintah / BUMN</option>
+                        <option value="Institusi Pendidikan" {{ old('client_type') === 'Institusi Pendidikan' ? 'selected' : '' }}>Institusi Pendidikan / Sekolah / Kampus</option>
                     </select>
                 </div>
 
                 <!-- Nama Instansi / Klien -->
                 <div class="space-y-1.5">
                     <label class="block text-xs font-bold text-[#071330]">Nama Klien / Instansi *</label>
-                    <input type="text" name="client_name" required placeholder="Contoh: APPI Sumsel / PT Maju" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-[#269DB9] focus:outline-none" />
+                    <input type="text" name="client_name" required value="{{ old('client_name') }}" placeholder="Contoh: APPI Sumsel / Acme Corp" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-[#269DB9] focus:outline-none" />
                 </div>
 
                 <!-- Email Klien (Otomatis Kirim) -->
                 <div class="space-y-1.5">
                     <label class="block text-xs font-bold text-[#071330]">Email Klien (Opsional)</label>
-                    <input type="email" name="client_email" placeholder="klien@instansi.com" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-[#269DB9] focus:outline-none" />
+                    <input type="email" name="client_email" value="{{ old('client_email') }}" placeholder="klien@instansi.com" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-[#269DB9] focus:outline-none" />
                     <label class="inline-flex items-center gap-1.5 mt-1 cursor-pointer">
-                        <input type="checkbox" name="send_email_now" value="1" checked class="rounded text-[#269DB9] focus:ring-[#269DB9]">
+                        <input type="checkbox" name="send_email_now" value="1" {{ old('send_email_now', '1') ? 'checked' : '' }} class="rounded text-[#269DB9] focus:ring-[#269DB9]">
                         <span class="text-[11px] text-slate-500 font-medium">Kirimkan invoice otomatis ke email klien jika diisi</span>
                     </label>
                 </div>
@@ -178,15 +245,15 @@
                         <span class="inline-flex items-center px-4 py-2.5 rounded-l-xl border border-r-0 border-slate-200 bg-slate-100 text-slate-700 font-extrabold text-xs whitespace-nowrap shrink-0 select-none">
                             ATTN:
                         </span>
-                        <input type="text" name="client_attn" placeholder="Pak Wardoyo (cukup ketik nama saja)" class="w-full px-4 py-2.5 rounded-r-xl border border-slate-200 text-xs focus:ring-2 focus:ring-[#3E5CE7] focus:outline-none font-medium" />
+                        <input type="text" name="client_attn" value="{{ old('client_attn') }}" placeholder="Pak Wardoyo / John Doe (cukup ketik nama saja)" class="w-full px-4 py-2.5 rounded-r-xl border border-slate-200 text-xs focus:ring-2 focus:ring-[#3E5CE7] focus:outline-none font-medium" />
                     </div>
                     <span class="text-[11px] text-slate-400">Di cetak faktur otomatis tampil: <strong>ATTN: [Nama yang Anda ketik]</strong></span>
                 </div>
 
                 <!-- Alamat Klien -->
-                <div class="space-y-1.5 md:col-span-3">
+                <div class="space-y-1.5 md:col-span-2">
                     <label class="block text-xs font-bold text-[#071330]">Alamat Klien / Kota</label>
-                    <input type="text" name="client_address" placeholder="Contoh: Banyuasin, Sumsel" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-[#3E5CE7] focus:outline-none" />
+                    <input type="text" name="client_address" value="{{ old('client_address') }}" placeholder="Contoh: Banyuasin, Sumsel / Singapore" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-[#3E5CE7] focus:outline-none" />
                 </div>
             </div>
         </div>
@@ -243,7 +310,7 @@
                 <!-- Total Nilai Pesanan -->
                 <div class="p-4 rounded-2xl bg-blue-50/60 border border-blue-200 space-y-1">
                     <span class="text-[10px] font-extrabold uppercase tracking-wider text-blue-700">Total Tagihan (Total)</span>
-                    <div class="text-lg font-black text-[#071330] mono" x-text="formatRupiah(totalAmount)"></div>
+                    <div class="text-lg font-black text-[#071330] mono" x-text="formatCurrency(totalAmount)"></div>
                 </div>
 
                 <!-- Input Terbayar -->
@@ -260,7 +327,7 @@
                 <!-- Sisa Pembayaran Otomatis -->
                 <div class="p-4 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-1">
                     <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">Sisa Pembayaran (Remaining)</span>
-                    <div class="text-lg font-black text-amber-900 mono" x-text="formatRupiah(remainingAmount)"></div>
+                    <div class="text-lg font-black text-amber-900 mono" x-text="formatCurrency(remainingAmount)"></div>
                 </div>
             </div>
         </div>
@@ -321,7 +388,7 @@
             <!-- Notes -->
             <div class="space-y-1.5 pt-2">
                 <label class="block text-xs font-bold text-[#071330]">Catatan Tambahan / Ucapan Terima Kasih</label>
-                <textarea name="notes" rows="2" placeholder="Terima kasih atas kerja sama dan kepercayaan Anda bersama CV. Beranda Teknologi Digital." class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-[#3E5CE7] focus:outline-none">{{ old('notes', 'Terima kasih atas kerja sama dan kepercayaan Anda bersama CV. Beranda Teknologi Digital.') }}</textarea>
+                <textarea name="notes" x-model="notes" rows="2" placeholder="Terima kasih atas kerja sama dan kepercayaan Anda bersama CV. Beranda Teknologi Digital." class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-[#3E5CE7] focus:outline-none"></textarea>
             </div>
         </div>
 

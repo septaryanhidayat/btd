@@ -4,35 +4,52 @@
 
 @section('content')
 @php
-    $initialItems = is_array($invoice->items) && count($invoice->items) > 0 
-        ? $invoice->items 
-        : [['description' => 'Pelunasan Pembuatan Aplikasi', 'amount' => (float)$invoice->total_amount]];
+    $initialItems = old('items');
+    if (!is_array($initialItems) || count($initialItems) === 0) {
+        $initialItems = is_array($invoice->items) && count($invoice->items) > 0 
+            ? $invoice->items 
+            : [['description' => 'Pelunasan Pembuatan Aplikasi', 'amount' => (float)$invoice->total_amount]];
+    }
 
-    $initialTransactions = is_array($invoice->transactions) && count($invoice->transactions) > 0
-        ? $invoice->transactions
-        : [['date' => optional($invoice->invoice_date)->format('d/m/Y'), 'payment_method' => 'Transfer Bank', 'transaction_id' => '-', 'amount' => (float)$invoice->paid_amount]];
+    $initialTransactions = old('transactions');
+    if (!is_array($initialTransactions) || count($initialTransactions) === 0) {
+        $initialTransactions = is_array($invoice->transactions) && count($invoice->transactions) > 0
+            ? $invoice->transactions
+            : [['date' => optional($invoice->invoice_date)->format('d/m/Y'), 'payment_method' => 'Transfer Bank', 'transaction_id' => '-', 'amount' => (float)$invoice->paid_amount]];
+    }
 
     // Clean leading ATTN prefix for the input
     $cleanAttn = preg_replace('/^ATTN\s*:\s*/i', '', $invoice->client_attn ?? '');
 @endphp
 
 <div class="max-w-5xl mx-auto space-y-6" x-data="{
-    status: '{{ $invoice->status }}',
-    items: {{ json_encode($initialItems) }},
-    transactions: {{ json_encode($initialTransactions) }},
-    paid_amount: {{ (float)$invoice->paid_amount }},
+    status: @js(old('status', $invoice->status)),
+    language: @js(old('language', $invoice->language ?? 'id')),
+    items: @js(array_values($initialItems)),
+    transactions: @js(array_values($initialTransactions)),
+    paid_amount: {{ (float) old('paid_amount', $invoice->paid_amount) }},
+
+    stripStatusPrefix(desc) {
+        return (desc || '').replace(/^(Pelunasan|DP \(Down Payment\)|Tagihan|Full Payment -|Full Payment for|Down Payment -|Down Payment for|Invoice -|Invoice for)\s+/i, '');
+    },
+
+    getStatusPrefix(status, lang) {
+        if (lang === 'en') {
+            if (status === 'paid') return 'Full Payment - ';
+            if (status === 'partial') return 'Down Payment - ';
+            if (status === 'unpaid') return 'Invoice - ';
+            return '';
+        }
+        if (status === 'paid') return 'Pelunasan ';
+        if (status === 'partial') return 'DP (Down Payment) ';
+        if (status === 'unpaid') return 'Tagihan ';
+        return '';
+    },
 
     onStatusChange() {
         if (this.items.length > 0) {
-            let desc = this.items[0].description;
-            desc = desc.replace(/^(Pelunasan|DP \(Down Payment\)|Tagihan)\s+/i, '');
-            if (this.status === 'paid') {
-                this.items[0].description = 'Pelunasan ' + desc;
-            } else if (this.status === 'partial') {
-                this.items[0].description = 'DP (Down Payment) ' + desc;
-            } else if (this.status === 'unpaid') {
-                this.items[0].description = 'Tagihan ' + desc;
-            }
+            let desc = this.stripStatusPrefix(this.items[0].description);
+            this.items[0].description = this.getStatusPrefix(this.status, this.language) + desc;
         }
     },
 
@@ -48,7 +65,7 @@
     addTransaction() {
         this.transactions.push({ 
             date: '{{ date('d/m/Y') }}', 
-            payment_method: 'Transfer Bank', 
+            payment_method: this.language === 'en' ? 'Bank Transfer' : 'Transfer Bank', 
             transaction_id: '', 
             amount: 0 
         });
@@ -70,7 +87,10 @@
     syncPaidFromTransactions() {
         this.paid_amount = this.totalTransactions;
     },
-    formatRupiah(num) {
+    formatCurrency(num) {
+        if (this.language === 'en') {
+            return 'IDR ' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(num || 0);
+        }
         return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(num || 0);
     }
 }">
@@ -155,14 +175,24 @@
                     </select>
                 </div>
 
+                <!-- Bahasa Invoice -->
+                <div class="space-y-1.5">
+                    <label class="block text-xs font-bold text-[#071330]">Bahasa Invoice *</label>
+                    <select name="language" x-model="language" required class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold focus:ring-2 focus:ring-[#3E5CE7] focus:outline-none" :class="language === 'en' ? 'bg-indigo-50 text-indigo-800 border-indigo-300' : 'bg-white text-slate-800'">
+                        <option value="id" {{ old('language', $invoice->language ?? 'id') === 'id' ? 'selected' : '' }}>🇮🇩 Bahasa Indonesia (ID)</option>
+                        <option value="en" {{ old('language', $invoice->language ?? 'id') === 'en' ? 'selected' : '' }}>🇬🇧 English (EN) - Klien Luar Negeri</option>
+                    </select>
+                </div>
+
                 <!-- Tipe Klien -->
                 <div class="space-y-1.5">
                     <label class="block text-xs font-bold text-[#071330]">Tipe Klien *</label>
+                    @php $selectedClientType = old('client_type', $invoice->client_type); @endphp
                     <select name="client_type" required class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-[#3E5CE7] focus:outline-none">
-                        <option value="Personal" {{ $invoice->client_type === 'Personal' ? 'selected' : '' }}>Personal / Perorangan</option>
-                        <option value="Perusahaan / PT / CV" {{ $invoice->client_type === 'Perusahaan / PT / CV' ? 'selected' : '' }}>Perusahaan / Korporasi</option>
-                        <option value="Instansi Pemerintah / BUMN" {{ $invoice->client_type === 'Instansi Pemerintah / BUMN' ? 'selected' : '' }}>Instansi Pemerintah / BUMN</option>
-                        <option value="Institusi Pendidikan" {{ $invoice->client_type === 'Institusi Pendidikan' ? 'selected' : '' }}>Institusi Pendidikan / Sekolah / Kampus</option>
+                        <option value="Personal" {{ $selectedClientType === 'Personal' ? 'selected' : '' }}>Personal / Perorangan</option>
+                        <option value="Perusahaan / PT / CV" {{ $selectedClientType === 'Perusahaan / PT / CV' ? 'selected' : '' }}>Perusahaan / Korporasi</option>
+                        <option value="Instansi Pemerintah / BUMN" {{ $selectedClientType === 'Instansi Pemerintah / BUMN' ? 'selected' : '' }}>Instansi Pemerintah / BUMN</option>
+                        <option value="Institusi Pendidikan" {{ $selectedClientType === 'Institusi Pendidikan' ? 'selected' : '' }}>Institusi Pendidikan / Sekolah / Kampus</option>
                     </select>
                 </div>
 
@@ -197,9 +227,9 @@
                 </div>
 
                 <!-- Alamat Klien -->
-                <div class="space-y-1.5 md:col-span-3">
+                <div class="space-y-1.5 md:col-span-2">
                     <label class="block text-xs font-bold text-[#071330]">Alamat Klien / Kota</label>
-                    <input type="text" name="client_address" value="{{ old('client_address', $invoice->client_address) }}" placeholder="Contoh: Banyuasin, Sumsel" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-[#3E5CE7] focus:outline-none" />
+                    <input type="text" name="client_address" value="{{ old('client_address', $invoice->client_address) }}" placeholder="Contoh: Banyuasin, Sumsel / Singapore" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-[#3E5CE7] focus:outline-none" />
                 </div>
             </div>
         </div>
@@ -256,7 +286,7 @@
                 <!-- Total Nilai Pesanan -->
                 <div class="p-4 rounded-2xl bg-blue-50/60 border border-blue-200 space-y-1">
                     <span class="text-[10px] font-extrabold uppercase tracking-wider text-blue-700">Total Tagihan (Total)</span>
-                    <div class="text-lg font-black text-[#071330] mono" x-text="formatRupiah(totalAmount)"></div>
+                    <div class="text-lg font-black text-[#071330] mono" x-text="formatCurrency(totalAmount)"></div>
                 </div>
 
                 <!-- Input Terbayar -->
@@ -273,7 +303,7 @@
                 <!-- Sisa Pembayaran Otomatis -->
                 <div class="p-4 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-1">
                     <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">Sisa Pembayaran (Remaining)</span>
-                    <div class="text-lg font-black text-amber-900 mono" x-text="formatRupiah(remainingAmount)"></div>
+                    <div class="text-lg font-black text-amber-900 mono" x-text="formatCurrency(remainingAmount)"></div>
                 </div>
             </div>
         </div>
